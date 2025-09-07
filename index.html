@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Musical Typing Game</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://unpkg.com/tone@14.8.49/build/Tone.js"></script>
+</head>
+<body>
+  <div class="game-container">
+    <!-- Game Header -->
+    <div class="game-header">
+      <h1>Musical Typing Game</h1>
+      <div class="stats">
+        <div class="stat">
+          <span class="label">Score:</span>
+          <span id="score">0</span>
+        </div>
+        <div class="stat">
+          <span class="label">Accuracy:</span>
+          <span id="accuracy">100%</span>
+        </div>
+        <div class="stat">
+          <span class="label">WPM:</span>
+          <span id="wpm">0</span>
+        </div>
+        <div class="stat">
+          <span class="label">Time:</span>
+          <span id="timer">60s</span>
+        </div>
+        <div class="stat">
+           <div class="stat-label">Source</div>
+           <div class="stat-value" id="word-source">API</div>
+         </div>
+      </div>
+    </div>
+
+    <!-- Word Display -->
+    <div class="word-display">
+      <div id="current-word" class="current-word"></div>
+      <div id="typed-word" class="typed-word"></div>
+    </div>
+
+    <!-- Game Controls -->
+    <div class="game-controls">
+      <button id="start-btn" class="btn primary">Start Game</button>
+      <button id="pause-btn" class="btn secondary" disabled>Pause</button>
+      <button id="reset-btn" class="btn secondary">Reset</button>
+      <select id="difficulty" class="difficulty-select">
+        <option value="easy">Easy</option>
+        <option value="medium" selected>Medium</option>
+        <option value="hard">Hard</option>
+      </select>
+    </div>
+
+    <!-- Virtual Keyboard -->
+    <div class="keyboard">
+      <div class="keyboard-row">
+        <div class="key" data-key="81"><kbd>Q</kbd></div>
+        <div class="key" data-key="87"><kbd>W</kbd></div>
+        <div class="key" data-key="69"><kbd>E</kbd></div>
+        <div class="key" data-key="82"><kbd>R</kbd></div>
+        <div class="key" data-key="84"><kbd>T</kbd></div>
+        <div class="key" data-key="89"><kbd>Y</kbd></div>
+        <div class="key" data-key="85"><kbd>U</kbd></div>
+        <div class="key" data-key="73"><kbd>I</kbd></div>
+        <div class="key" data-key="79"><kbd>O</kbd></div>
+        <div class="key" data-key="80"><kbd>P</kbd></div>
+      </div>
+      <div class="keyboard-row">
+        <div class="key" data-key="65"><kbd>A</kbd></div>
+        <div class="key" data-key="83"><kbd>S</kbd></div>
+        <div class="key" data-key="68"><kbd>D</kbd></div>
+        <div class="key" data-key="70"><kbd>F</kbd></div>
+        <div class="key" data-key="71"><kbd>G</kbd></div>
+        <div class="key" data-key="72"><kbd>H</kbd></div>
+        <div class="key" data-key="74"><kbd>J</kbd></div>
+        <div class="key" data-key="75"><kbd>K</kbd></div>
+        <div class="key" data-key="76"><kbd>L</kbd></div>
+      </div>
+      <div class="keyboard-row">
+        <div class="key" data-key="90"><kbd>Z</kbd></div>
+        <div class="key" data-key="88"><kbd>X</kbd></div>
+        <div class="key" data-key="67"><kbd>C</kbd></div>
+        <div class="key" data-key="86"><kbd>V</kbd></div>
+        <div class="key" data-key="66"><kbd>B</kbd></div>
+        <div class="key" data-key="78"><kbd>N</kbd></div>
+        <div class="key" data-key="77"><kbd>M</kbd></div>
+        <div class="key space-key" data-key="32"><kbd>SPACE</kbd></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Over Modal -->
+  <div id="game-over-modal" class="modal">
+    <div class="modal-content">
+      <span class="close-btn">&times;</span>
+      <h2>Game Over!</h2>
+      <div class="modal-stats">
+        <div class="modal-stat">
+          <span class="modal-label">Final Score:</span>
+          <span id="final-score" class="modal-value">0</span>
+        </div>
+        <div class="modal-stat">
+          <span class="modal-label">Accuracy:</span>
+          <span id="final-accuracy" class="modal-value">0%</span>
+        </div>
+        <div class="modal-stat">
+          <span class="modal-label">WPM:</span>
+          <span id="final-wpm" class="modal-value">0</span>
+        </div>
+      </div>
+      <button id="play-again-btn" class="btn primary">Play Again</button>
+    </div>
+  </div>
+
+  <script>
+    // Game state
+    let gameState = {
+      isPlaying: false,
+      isPaused: false,
+      currentWord: '',
+      typedText: '',
+      score: 0,
+      totalTyped: 0,
+      correctTyped: 0,
+      startTime: null,
+      timeLeft: 60,
+      difficulty: 'medium'
+    };
+    
+    // API usage statistics
+    let apiStats = {
+      wordnikRequests: 0,
+      randomApiRequests: 0,
+      fallbackUsed: 0,
+      totalWordsFromAPI: 0
+    };
+
+    // Audio Setup with Tone.js
+    let synth;
+    let isAudioInitialized = false;
+
+    async function initializeAudio() {
+      if (!isAudioInitialized) {
+        await Tone.start();
+        synth = new Tone.PolySynth(Tone.Synth).toDestination();
+        isAudioInitialized = true;
+      }
+    }
+
+    // Melodious note mapping using pentatonic and major scales
+    const noteMap = {
+      // Top row - Pentatonic scale (Q-P)
+      81: 'C4',  // Q
+      87: 'D4',  // W
+      69: 'E4',  // E
+      82: 'G4',  // R
+      84: 'A4',  // T
+      89: 'C5',  // Y
+      85: 'D5',  // U
+      73: 'E5',  // I
+      79: 'G5',  // O
+      80: 'A5',  // P
+      
+      // Middle row - Major scale (A-L)
+      65: 'C4',  // A
+      83: 'D4',  // S
+      68: 'E4',  // D
+      70: 'F4',  // F
+      71: 'G4',  // G
+      72: 'A4',  // H
+      74: 'B4',  // J
+      75: 'C5',  // K
+      76: 'D5',  // L
+      
+      // Bottom row - Harmonic minor scale (Z-M)
+      90: 'A3',  // Z
+      88: 'B3',  // X
+      67: 'C4',  // C
+      86: 'D4',  // V
+      66: 'E4',  // B
+      78: 'F4',  // N
+      77: 'G#4', // M
+      
+      32: 'C6'   // SPACE - High celebratory note
+    };
+    
+    // Chord progressions for correct sequences
+    const chordProgressions = {
+      correct: ['C4', 'E4', 'G4'],
+      incorrect: ['F3', 'A3', 'C4'],
+      wordComplete: ['C4', 'E4', 'G4', 'C5']
+    };
+
+    // Word cache and API configuration
+    const wordCache = {
+      easy: [],
+      medium: [],
+      hard: []
+    };
+    
+    const API_CONFIG = {
+      // Using multiple APIs for better reliability
+      apis: [
+        {
+          name: 'wordnik',
+          url: 'https://api.wordnik.com/v4/words.json/randomWords',
+          params: (difficulty) => {
+            const lengths = { easy: '3,4', medium: '5,7', hard: '8,12' };
+            return `?hasDictionaryDef=true&minCorpusCount=1000&maxCorpusCount=-1&minDictionaryCount=1&maxDictionaryCount=-1&minLength=${lengths[difficulty].split(',')[0]}&maxLength=${lengths[difficulty].split(',')[1]}&limit=50&api_key=a2a73e7b926c924fad7001ca3111acd55af2ffabf50eb4ae5`;
+          }
+        },
+        {
+          name: 'random-words-api',
+          url: 'https://random-words-api.vercel.app/word',
+          params: () => ''
+        }
+      ],
+      fallbackWords: {
+        easy: ['cat', 'dog', 'sun', 'run', 'fun', 'big', 'red', 'hot', 'top', 'cup', 'pen', 'box', 'car', 'hat', 'bat'],
+        medium: ['house', 'water', 'music', 'happy', 'world', 'light', 'sound', 'quick', 'brown', 'jumps', 'keyboard', 'typing', 'game'],
+        hard: ['beautiful', 'wonderful', 'keyboard', 'symphony', 'magnificent', 'extraordinary', 'programming', 'development', 'javascript', 'technology']
+      }
+    };
+
+    // DOM Elements
+    const elements = {
+      score: document.getElementById('score'),
+      accuracy: document.getElementById('accuracy'),
+      wpm: document.getElementById('wpm'),
+      timer: document.getElementById('timer'),
+      currentWord: document.getElementById('current-word'),
+      typedWord: document.getElementById('typed-word'),
+      startBtn: document.getElementById('start-btn'),
+      pauseBtn: document.getElementById('pause-btn'),
+      resetBtn: document.getElementById('reset-btn'),
+      difficulty: document.getElementById('difficulty'),
+      wordSource: document.getElementById('word-source')
+    };
+
+    // Update word source indicator
+    function updateWordSourceIndicator(source, isLoading = false) {
+      elements.wordSource.className = 'stat-value';
+      
+      if (isLoading) {
+        elements.wordSource.textContent = 'Loading...';
+        elements.wordSource.classList.add('loading');
+      } else {
+        elements.wordSource.textContent = source;
+        
+        if (source.includes('API')) {
+          elements.wordSource.classList.add('api');
+        } else if (source === 'Fallback') {
+          elements.wordSource.classList.add('fallback');
+        }
+      }
+    }
+    
+    // Fetch words from API
+    async function fetchWordsFromAPI(difficulty) {
+      try {
+        console.log(`Fetching ${difficulty} words from API...`);
+        updateWordSourceIndicator('', true);
+        
+        // Try Wordnik API first
+        const wordnikAPI = API_CONFIG.apis[0];
+        const response = await fetch(wordnikAPI.url + wordnikAPI.params(difficulty));
+        
+        if (response.ok) {
+          const data = await response.json();
+          const words = data.map(item => item.word.toLowerCase()).filter(word => 
+            word.match(/^[a-z]+$/) && word.length >= 3
+          );
+          
+          if (words.length > 0) {
+            apiStats.wordnikRequests++;
+            apiStats.totalWordsFromAPI += words.length;
+            console.log(`Successfully fetched ${words.length} ${difficulty} words from Wordnik API`);
+            updateWordSourceIndicator('Wordnik API');
+            return { words, source: 'Wordnik API' };
+          }
+        }
+        
+        // Fallback to random-words-api
+        const randomAPI = API_CONFIG.apis[1];
+        const fallbackResponse = await fetch(randomAPI.url);
+        
+        if (fallbackResponse.ok) {
+          const data = await fallbackResponse.json();
+          const word = data[0]?.word?.toLowerCase();
+          
+          if (word && word.match(/^[a-z]+$/)) {
+            apiStats.randomApiRequests++;
+            apiStats.totalWordsFromAPI += 1;
+            console.log(`Fetched single word from Random Words API: ${word}`);
+            updateWordSourceIndicator('Random API');
+            return { words: [word], source: 'Random API' };
+          }
+        }
+        
+        throw new Error('All APIs failed');
+        
+      } catch (error) {
+        console.warn('API fetch failed, using fallback words:', error);
+        apiStats.fallbackUsed++;
+        updateWordSourceIndicator('Fallback');
+        
+        // Log API usage statistics
+        console.log('API Usage Stats:', {
+          'Wordnik Requests': apiStats.wordnikRequests,
+          'Random API Requests': apiStats.randomApiRequests,
+          'Fallback Used': apiStats.fallbackUsed,
+          'Total Words from APIs': apiStats.totalWordsFromAPI
+        });
+        
+        return { words: API_CONFIG.fallbackWords[difficulty], source: 'Fallback' };
+      }
+    }
+    
+    // Preload words for better performance
+    async function preloadWords(difficulty) {
+      if (wordCache[difficulty].length < 10) {
+        const result = await fetchWordsFromAPI(difficulty);
+        wordCache[difficulty] = [...wordCache[difficulty], ...result.words];
+        
+        // Remove duplicates
+        wordCache[difficulty] = [...new Set(wordCache[difficulty])];
+        
+        console.log(`Word cache for ${difficulty}: ${wordCache[difficulty].length} words from ${result.source}`);
+      }
+    }
+    
+    // Generate random word (with API integration)
+    async function generateWord() {
+      const difficulty = gameState.difficulty;
+      
+      // Ensure we have words in cache
+      await preloadWords(difficulty);
+      
+      // Get word from cache
+      if (wordCache[difficulty].length > 0) {
+        const randomIndex = Math.floor(Math.random() * wordCache[difficulty].length);
+        const word = wordCache[difficulty][randomIndex];
+        
+        // Remove used word to avoid repetition
+        wordCache[difficulty].splice(randomIndex, 1);
+        
+        // Preload more words if cache is getting low
+        if (wordCache[difficulty].length < 5) {
+          preloadWords(difficulty); // Don't await to avoid blocking
+        }
+        
+        return word;
+      }
+      
+      // Ultimate fallback
+      const fallbackWords = API_CONFIG.fallbackWords[difficulty];
+      return fallbackWords[Math.floor(Math.random() * fallbackWords.length)];
+    }
+
+    // Update display
+    function updateDisplay() {
+      elements.score.textContent = gameState.score;
+      elements.timer.textContent = gameState.timeLeft;
+      
+      const accuracy = gameState.totalTyped > 0 ? Math.round((gameState.correctTyped / gameState.totalTyped) * 100) : 100;
+      elements.accuracy.textContent = accuracy + '%';
+      
+      const timeElapsed = gameState.startTime ? (Date.now() - gameState.startTime) / 1000 / 60 : 0;
+      const wpm = timeElapsed > 0 ? Math.round((gameState.correctTyped / 5) / timeElapsed) : 0;
+      elements.wpm.textContent = wpm;
+    }
+
+    // Display current word with highlighting
+    function displayWord() {
+      const word = gameState.currentWord;
+      const typed = gameState.typedText;
+      
+      let html = '';
+      for (let i = 0; i < word.length; i++) {
+        if (i < typed.length) {
+          if (word[i] === typed[i]) {
+            html += `<span class="correct">${word[i]}</span>`;
+          } else {
+            html += `<span class="incorrect">${word[i]}</span>`;
+          }
+        } else {
+          html += `<span class="pending">${word[i]}</span>`;
+        }
+      }
+      
+      elements.currentWord.innerHTML = html;
+      elements.typedWord.textContent = typed;
+    }
+
+    // Play sound for key with melodious feedback
+    async function playSound(keyCode, isCorrect = true) {
+      if (!isAudioInitialized) await initializeAudio();
+      
+      const note = noteMap[keyCode];
+      if (note && synth) {
+        if (isCorrect) {
+          // Play the mapped note with a pleasant chord
+          synth.triggerAttackRelease(note, '8n');
+          // Add a harmonious fifth for correct keystrokes
+          setTimeout(() => {
+            const harmonicNote = getHarmonicNote(note);
+            if (harmonicNote) {
+              synth.triggerAttackRelease(harmonicNote, '16n', undefined, 0.3);
+            }
+          }, 50);
+        } else {
+          // Play a dissonant but not harsh sound for incorrect keystrokes
+          const incorrectChord = chordProgressions.incorrect;
+          incorrectChord.forEach((chordNote, index) => {
+            setTimeout(() => {
+              synth.triggerAttackRelease(chordNote, '16n', undefined, 0.2);
+            }, index * 30);
+          });
+        }
+      }
+    }
+    
+    // Get harmonic note (perfect fifth) for a given note
+    function getHarmonicNote(note) {
+      const noteToFifth = {
+        'C4': 'G4', 'D4': 'A4', 'E4': 'B4', 'F4': 'C5', 'G4': 'D5',
+        'A4': 'E5', 'B4': 'F#5', 'C5': 'G5', 'D5': 'A5', 'E5': 'B5',
+        'G5': 'D6', 'A5': 'E6', 'A3': 'E4', 'B3': 'F#4', 'G#4': 'D#5',
+        'C6': 'G6'
+      };
+      return noteToFifth[note];
+    }
+
+    // Handle key press
+    async function handleKeyPress(e) {
+      if (!gameState.isPlaying || gameState.isPaused) return;
+      
+      const keyCode = e.keyCode;
+      const char = e.key.toLowerCase();
+      
+      // Visual feedback
+      const keyElement = document.querySelector(`[data-key="${keyCode}"]`);
+      if (keyElement) {
+        keyElement.classList.add('playing');
+        setTimeout(() => keyElement.classList.remove('playing'), 150);
+      }
+      
+      if (char === ' ') {
+        // Space pressed - check word completion
+        if (gameState.typedText === gameState.currentWord) {
+          gameState.score += gameState.currentWord.length * 10;
+          gameState.correctTyped += gameState.currentWord.length;
+          await playSound(keyCode, true);
+        } else {
+          await playSound(keyCode, false);
+        }
+        
+        gameState.totalTyped += gameState.currentWord.length;
+        gameState.currentWord = await generateWord();
+        gameState.typedText = '';
+      } else if (char.match(/[a-z]/)) {
+        // Letter pressed
+        const expectedChar = gameState.currentWord[gameState.typedText.length];
+        const isCorrect = char === expectedChar;
+        
+        if (isCorrect) {
+          gameState.typedText += char;
+          gameState.correctTyped++;
+        }
+        
+        gameState.totalTyped++;
+        await playSound(keyCode, isCorrect);
+        
+        // Auto-advance if word is complete
+        if (gameState.typedText === gameState.currentWord) {
+          setTimeout(async () => {
+            gameState.score += gameState.currentWord.length * 10;
+            gameState.currentWord = await generateWord();
+            gameState.typedText = '';
+            displayWord();
+          }, 500);
+        }
+      }
+      
+      displayWord();
+      updateDisplay();
+    }
+
+    // Game timer
+    function startTimer() {
+      const timer = setInterval(() => {
+        if (!gameState.isPlaying || gameState.isPaused) return;
+        
+        gameState.timeLeft--;
+        updateDisplay();
+        
+        if (gameState.timeLeft <= 0) {
+          clearInterval(timer);
+          endGame();
+        }
+      }, 1000);
+    }
+
+    // Start game
+    async function startGame() {
+      await initializeAudio();
+      
+      gameState.isPlaying = true;
+      gameState.isPaused = false;
+      gameState.startTime = Date.now();
+      gameState.difficulty = elements.difficulty.value;
+      
+      // Show loading message
+      elements.currentWord.innerHTML = 'Loading words...';
+      
+      // Preload words for the selected difficulty
+      await preloadWords(gameState.difficulty);
+      
+      gameState.currentWord = await generateWord();
+      gameState.typedText = '';
+      
+      elements.startBtn.disabled = true;
+      elements.pauseBtn.disabled = false;
+      
+      displayWord();
+      updateDisplay();
+      startTimer();
+    }
+
+    // End game
+    function endGame() {
+      gameState.isPlaying = false;
+      elements.startBtn.disabled = false;
+      elements.pauseBtn.disabled = true;
+      
+      showGameOverModal();
+    }
+
+    // Show game over modal
+    function showGameOverModal() {
+      const modal = document.getElementById('game-over-modal');
+      const finalScore = document.getElementById('final-score');
+      const finalAccuracy = document.getElementById('final-accuracy');
+      const finalWpm = document.getElementById('final-wpm');
+      
+      const accuracy = gameState.totalTyped > 0 ? Math.round((gameState.correctTyped / gameState.totalTyped) * 100) : 0;
+      const timeElapsed = (Date.now() - gameState.startTime) / 1000 / 60; // in minutes
+      const wpm = timeElapsed > 0 ? Math.round((gameState.correctTyped / 5) / timeElapsed) : 0;
+      
+      finalScore.textContent = gameState.score;
+      finalAccuracy.textContent = accuracy + '%';
+      finalWpm.textContent = wpm;
+      
+      modal.style.display = 'block';
+    }
+
+    // Close modal
+    function closeModal() {
+      const modal = document.getElementById('game-over-modal');
+      modal.style.display = 'none';
+    }
+
+    // Reset game
+    function resetGame() {
+      console.log('resetGame function called');
+      // Close modal if open
+      closeModal();
+      
+      gameState = {
+        isPlaying: false,
+        isPaused: false,
+        currentWord: '',
+        typedText: '',
+        score: 0,
+        totalTyped: 0,
+        correctTyped: 0,
+        startTime: null,
+        timeLeft: 60,
+        difficulty: 'medium'
+      };
+      
+      elements.startBtn.disabled = false;
+      elements.pauseBtn.disabled = true;
+      elements.currentWord.innerHTML = 'Press Start to begin!';
+      elements.typedWord.textContent = '';
+      updateDisplay();
+    }
+
+    // Event listeners
+    elements.startBtn.addEventListener('click', () => {
+      closeModal(); // Close modal before starting new game
+      startGame();
+    });
+    elements.resetBtn.addEventListener('click', resetGame);
+    elements.pauseBtn.addEventListener('click', () => {
+      gameState.isPaused = !gameState.isPaused;
+      elements.pauseBtn.textContent = gameState.isPaused ? 'Resume' : 'Pause';
+    });
+    
+    // Modal event listeners
+    document.querySelector('.close-btn').addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      console.log('Close button clicked - resetting game');
+      resetGame();
+    });
+    document.getElementById('play-again-btn').addEventListener('click', () => {
+      resetGame();
+      startGame();
+    });
+    
+    // Close modal when clicking outside
+    window.addEventListener('click', (event) => {
+      const modal = document.getElementById('game-over-modal');
+      if (event.target === modal) {
+        closeModal();
+      }
+    });
+    
+    window.addEventListener('keydown', handleKeyPress);
+    
+    // Initialize display
+    resetGame();
+  </script>
+</body>
+</html>
